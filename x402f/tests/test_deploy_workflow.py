@@ -33,19 +33,19 @@ def test_production_deploys_queue_instead_of_cancelling() -> None:
     assert "cancel-in-progress: true" not in text
 
 
-def test_deploy_keeps_the_hardened_us_workflow() -> None:
+def test_publication_never_performs_payment_cutover() -> None:
     text = workflow_text()
     release = (ROOT / "deploy/release.sh").read_text()
     run = (ROOT / "deploy/run.sh").read_text()
 
-    assert "kubeconfig: ${{ secrets.KUBE_CONFIG_HK }}" in text
-    assert "run: bash ./deploy/release.sh" in text
+    assert "KUBE_CONFIG" not in text and "kubectl" not in text.lower()
+    assert "deploy/release.sh" not in text
     assert 'TAG="$TAG" sh deploy/run.sh' in release
     assert "facilitator-bazaar-refresh" not in release
     assert "facilitator-bazaar-refresh" not in run
     assert "kubectl wait" not in run
-    assert "docker compose build" in text
-    assert "docker compose push" in text
+    assert "index:org.opencontainers.image.revision=$GITHUB_SHA" in text
+    assert "docker buildx bake -f docker-compose.yaml --push" in text
 
 
 def test_runtime_changes_are_not_ignored() -> None:
@@ -74,16 +74,16 @@ def test_payment_rails_are_disabled_in_runtime_and_reconciler() -> None:
     assert "suspend: true" in cronjob
 
 
-def test_workflow_preserves_only_the_authorized_restored_rails() -> None:
+def test_publisher_has_no_payment_activation_authority() -> None:
     text = workflow_text()
-    assert "FACILITATOR_RELEASE_MODE: restore" in text
-    assert 'CONFIRM_FACILITATOR_PAYMENT_RESTORE: "yes"' in text
-    assert "FACILITATOR_RESTORE_RAILS: base-exact,base-upto,solana-exact\n" in text
+    for name in ("FACILITATOR_RELEASE_MODE", "CONFIRM_FACILITATOR_PAYMENT_RESTORE", "FACILITATOR_RESTORE_RAILS"):
+        assert name not in text
+    assert "docker buildx bake -f docker-compose.yaml --push" in text
 
 
-def test_publisher_checks_only_existing_named_resources():
+def test_publisher_never_contacts_the_cluster():
     text = workflow_text()
-    assert "kubectl get deployment/facilitator-backend -n acedatacloud" in text
-    assert "kubectl get service/facilitator-backend -n acedatacloud" in text
-    assert "kubectl get nodes" not in text
-    assert "kubectl get svc -n acedatacloud" not in text
+    assert "kubectl" not in text.lower()
+    assert "k8s-set-context" not in text.lower()
+    assert "KUBE_CONFIG" not in text
+    assert "deploy/run.sh" not in text
