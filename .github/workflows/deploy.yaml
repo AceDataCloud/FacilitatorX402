@@ -17,9 +17,6 @@ permissions:
   contents: read
   packages: write
 
-env:
-  BUILD_NUMBER: ${{ github.run_id }}-${{ github.run_attempt }}
-
 jobs:
   run:
     if: github.ref == 'refs/heads/main'
@@ -37,6 +34,12 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set image build number
+        run: |
+          BUILD_NUMBER="$(TZ=Asia/Shanghai date +%Y%m%d).$GITHUB_RUN_NUMBER"
+          if (( GITHUB_RUN_ATTEMPT > 1 )); then BUILD_NUMBER+="-$GITHUB_RUN_ATTEMPT"; fi
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
 
       - name: Build Docker images
         run: docker compose build
