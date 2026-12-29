@@ -9,10 +9,12 @@ from unittest.mock import Mock, patch
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from eth_account import Account
 from x402.schemas import SettleResponse, VerifyResponse
 
 from core.views import build_well_known_x402_data
 from x402f.models import X402Authorization
+from x402f.official_signer import DurableFacilitatorWeb3Signer
 from x402f.tests.test_official_facilitator import _payment
 from x402f.views_official import _payment_identity, _seed_signer_nonce, _signer_lock, _validate_policy
 
@@ -452,38 +454,67 @@ class OfficialViewTests(TestCase):
         self.assertFalse(rejected.json()["success"])
         self.assertEqual(rejected.json()["errorReason"], "settlement_failed")
 
-    def test_evm_signer_nonce_seed_is_scoped_by_network(self) -> None:
-        X402Authorization.objects.create(
-            nonce="base",
-            payer="payer",
-            pay_to="payee",
-            value="1",
-            valid_after=timezone.now(),
-            valid_before=timezone.now() + timedelta(minutes=1),
-            signature="signature",
-            payment_requirements={"network": "eip155:8453"},
-            payment_payload={},
-            status=X402Authorization.Status.SETTLING,
-            signer_nonce=7,
-        )
-        X402Authorization.objects.create(
-            nonce="arbitrum",
-            payer="payer",
-            pay_to="payee",
-            value="1",
-            valid_after=timezone.now(),
-            valid_before=timezone.now() + timedelta(minutes=1),
-            signature="signature",
-            payment_requirements={"network": "eip155:42161"},
-            payment_payload={},
-            status=X402Authorization.Status.SETTLING,
-            signer_nonce=1000,
-        )
-        signer = SimpleNamespace(_reserve_nonce=Mock(), _next_nonce=0)
-
+    def _reserve_evm_nonce(self, account, pending: int) -> int:
+        signer = object.__new__(DurableFacilitatorWeb3Signer)
+        signer._account = account
+        signer._nonce_lock = threading.Lock()
+        signer._next_nonce = None
+        signer._w3 = Mock()
+        signer._w3.eth.get_transaction_count.return_value = pending
         _seed_signer_nonce(signer, "eip155:8453")
+        nonce = signer._reserve_nonce()
+        signer._w3.eth.get_transaction_count.assert_called_once_with(account.address, "pending")
+        return nonce
 
-        self.assertEqual(signer._next_nonce, 8)
+    def _pending_evm(self, account, nonce: int, chain: int = 8453) -> X402Authorization:
+        signed = account.sign_transaction(
+            {"chainId": chain, "to": account.address, "value": 0, "gas": 21000, "gasPrice": 1, "nonce": nonce}
+        )
+        return X402Authorization.objects.create(
+            nonce=signed.hash.hex(),
+            payer="payer",
+            pay_to="payee",
+            value="1",
+            valid_after=timezone.now(),
+            valid_before=timezone.now() + timedelta(minutes=1),
+            signature="signature",
+            payment_requirements={"network": f"eip155:{chain}"},
+            payment_payload={},
+            status=X402Authorization.Status.SETTLING,
+            signer_nonce=nonce,
+            transaction_hash=signed.hash.hex(),
+            prepared_transaction=signed.raw_transaction.hex(),
+        )
+
+    def test_evm_rotation_does_not_inherit_previous_signer_nonces(self) -> None:
+        old, current = Account.create(), Account.create()
+        self._pending_evm(old, 0)
+        self._pending_evm(old, 42)
+        self._pending_evm(current, 0, chain=42161)
+        self.assertEqual(self._reserve_evm_nonce(current, pending=0), 0)
+        self.assertEqual(self._reserve_evm_nonce(old, pending=42), 43)
+        self._pending_evm(current, 0)
+        self.assertEqual(self._reserve_evm_nonce(current, pending=0), 1)
+
+    def test_evm_reserves_contiguous_nonces_without_extending_a_gap(self) -> None:
+        current = Account.create()
+        self._pending_evm(current, 42)
+        self.assertEqual(self._reserve_evm_nonce(current, pending=0), 0)
+        self._pending_evm(current, 0)
+        self._pending_evm(current, 1)
+        self.assertEqual(self._reserve_evm_nonce(current, pending=0), 2)
+        self.assertEqual(self._reserve_evm_nonce(current, pending=7), 7)
+        self.assertEqual(self._reserve_evm_nonce(current, pending=42), 43)
+
+    def test_unattributed_evm_nonce_remains_reserved(self) -> None:
+        current = Account.create()
+        record = self._pending_evm(Account.create(), 7)
+        other = self._pending_evm(Account.create(), 8)
+        for raw in (None, "invalid", other.prepared_transaction):
+            with self.subTest(raw=raw):
+                record.prepared_transaction = raw
+                record.save(update_fields=["prepared_transaction"])
+                self.assertEqual(self._reserve_evm_nonce(current, pending=7), 8)
 
     @patch("x402f.views_official.get_token_payer_from_transaction", return_value="payer-address")
     @patch("x402f.views_official.transaction_message_hash", return_value="message-hash")

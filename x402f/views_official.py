@@ -11,7 +11,7 @@ from typing import TypeVar
 
 from django.conf import settings
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Max, Q
+from django.db.models import Q
 from django.utils import timezone
 from loguru import logger
 from pydantic import BaseModel, ValidationError
@@ -98,15 +98,18 @@ def _signer_lock(network: str):
 
 
 def _seed_signer_nonce(signer, network: str) -> None:  # noqa: ANN001
-    if not hasattr(signer, "_reserve_nonce"):
+    if not hasattr(signer, "set_nonce_reservations"):
         return
-    highest = X402Authorization.objects.filter(
-        status=X402Authorization.Status.SETTLING,
-        signer_nonce__isnull=False,
-        payment_requirements__network=network,
-    ).aggregate(value=Max("signer_nonce"))["value"]
-    if highest is not None:
-        signer._next_nonce = int(highest) + 1
+    reservations = (
+        X402Authorization.objects.filter(
+            status=X402Authorization.Status.SETTLING,
+            signer_nonce__isnull=False,
+            payment_requirements__network=network,
+        )
+        .order_by("signer_nonce")
+        .values_list("signer_nonce", "transaction_hash", "prepared_transaction")
+    )
+    signer.set_nonce_reservations(reservations)
 
 
 def _transaction_status(signer, transaction_hash: str, network: str) -> str:  # noqa: ANN001
@@ -804,7 +807,6 @@ class X402SettleView(APIView):
                     with _signer_lock(network):
                         configured = _configured(network)
                         signer = configured.signer_for(network)
-                        _seed_signer_nonce(signer, network)
                         _broadcast_prepared(signer, record.prepared_transaction, network)
                 except Exception as exc:
                     logger.warning(

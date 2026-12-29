@@ -39,6 +39,18 @@ and transaction construction. This service adds:
 - enabled-network, mechanism and asset policy;
 - authenticated settlement and replay protection.
 
+EVM settlement allocates the first available nonce starting at the RPC's
+`pending` count for the active signer. A prepared transaction reserves its own
+nonce on its network, including before broadcast. After a signer change, a
+reservation is ignored only when the stored transaction matches its hash and
+recovers to another sender. Missing or unreadable records retain their slots.
+An isolated high nonce does not block lower slots.
+
+Before resuming payments after a rotation, compare the active address and its
+pending count with outstanding settlements on that network. Filling gaps can
+unblock previously queued transactions. Review receipts and expiry first.
+This change does not rewrite or resubmit historical transactions.
+
 Solana verification reports `insufficient_token_balance` when the USDC transfer
 simulation returns SPL Token's insufficient-funds error. This response is
 retryable and reports `charged: false`; the wallet must hold the quoted USDC
