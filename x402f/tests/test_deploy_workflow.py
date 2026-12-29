@@ -44,8 +44,8 @@ def test_publication_never_performs_payment_cutover() -> None:
     assert "facilitator-bazaar-refresh" not in release
     assert "facilitator-bazaar-refresh" not in run
     assert "kubectl wait" not in run
-    assert "docker compose build" in text
-    assert "docker compose push" in text
+    assert "index:org.opencontainers.image.revision=$GITHUB_SHA" in text
+    assert "docker buildx bake -f docker-compose.yaml --push" in text
 
 
 def test_runtime_changes_are_not_ignored() -> None:
@@ -78,7 +78,7 @@ def test_publisher_has_no_payment_activation_authority() -> None:
     text = workflow_text()
     for name in ("FACILITATOR_RELEASE_MODE", "CONFIRM_FACILITATOR_PAYMENT_RESTORE", "FACILITATOR_RESTORE_RAILS"):
         assert name not in text
-    assert "docker compose push" in text
+    assert "docker buildx bake -f docker-compose.yaml --push" in text
 
 
 def test_publisher_never_contacts_the_cluster():

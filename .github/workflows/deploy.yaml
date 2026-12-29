@@ -24,6 +24,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
@@ -35,13 +37,10 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Set image build number
+      - name: Build and push images
         run: |
           BUILD_NUMBER="$(TZ=Asia/Shanghai date +%Y%m%d).$GITHUB_RUN_NUMBER"
           if (( GITHUB_RUN_ATTEMPT > 1 )); then BUILD_NUMBER+="-$GITHUB_RUN_ATTEMPT"; fi
-          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
-
-      - name: Build Docker images
-        run: docker compose build
-      - name: Push Docker images
-        run: docker compose push
+          export BUILD_NUMBER
+          docker buildx bake -f docker-compose.yaml --push --provenance=mode=min \
+            --set "*.annotations+=index:org.opencontainers.image.revision=$GITHUB_SHA"
