@@ -1,8 +1,9 @@
 import base64
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
+from eth_account import Account
 from hexbytes import HexBytes
 from solana.rpc.commitment import Confirmed
 from solders.signature import Signature
@@ -38,6 +39,38 @@ def checksum_address_args(value: Any) -> Any:
 
 
 class DurableFacilitatorWeb3Signer(FacilitatorWeb3Signer):
+    _reservations: Iterable[tuple[int, str | None, str | None]] = ()
+
+    def set_nonce_reservations(self, rows: Iterable[tuple[int, str | None, str | None]]) -> None:
+        """Attach pending records for this chain, ordered by nonce under the signer lock."""
+        self._reservations = rows
+
+    def _signed_by_other_account(self, tx_hash: str | None, raw: str | None) -> bool:
+        # A missing, mismatched or unreadable record must not permit nonce reuse.
+        if not raw or not tx_hash:
+            return False
+        try:
+            signed = HexBytes(raw)
+            return Web3.keccak(signed) == HexBytes(tx_hash) and Account.recover_transaction(signed) != self.address
+        except Exception:
+            return False
+
+    def _reserve_nonce(self) -> int:
+        # The SDK's pending count excludes prepared transactions and transactions
+        # queued beyond a gap. Only a reservation for this sender occupies its slot.
+        with self._nonce_lock:
+            pending = self._w3.eth.get_transaction_count(self.address, "pending")
+            candidate = max(pending, self._next_nonce or 0)
+            for nonce, tx_hash, raw in self._reservations:
+                if nonce < candidate:
+                    continue
+                if nonce > candidate:
+                    break
+                if not self._signed_by_other_account(tx_hash, raw):
+                    candidate += 1
+            self._next_nonce = candidate + 1
+            return candidate
+
     def __init__(
         self,
         private_key: str,
