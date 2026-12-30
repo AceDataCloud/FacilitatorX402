@@ -883,6 +883,10 @@ class X402SettleView(APIView):
             return _failed_settle("facilitator_settlement_failed", record.transaction_hash or "", network)
 
         if result.success:
+            # The SDK omits amount on EIP-3009 success. Its verified transfer
+            # value is fixed, so return the same amount as a later receipt lookup.
+            if network.startswith("eip155:") and record.scheme == "exact" and result.amount is None:
+                result = result.model_copy(update={"amount": settled_amount})
             try:
                 X402Authorization.objects.filter(pk=record.pk).update(
                     status=X402Authorization.Status.SETTLED,
