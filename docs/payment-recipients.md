@@ -11,6 +11,10 @@ the signed witness; Solana exact binds the destination token account in the
 payer-signed transaction. The mechanism must verify those bindings before an
 authorization can settle. `/settle` still requires `X-Settlement-Token`.
 
+For EVM `exact` payments, the first successful `/settle` response and subsequent
+receipt lookups include the settled `amount` as a string in atomic token units.
+For `upto`, the signed ceiling can exceed the amount settled.
+
 ## Resource-server responsibility
 
 The resource server must build its expected payment requirements from its own

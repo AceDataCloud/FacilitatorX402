@@ -51,7 +51,8 @@ class FakeFacilitator:
             payer=(payload.payload.get("authorization") or payload.payload.get("permit2Authorization"))["from"],
             transaction=tx_hash,
             network=str(requirements.network),
-            amount=requirements.amount,
+            # The official EIP-3009 success response omits the amount.
+            amount=None if requirements.scheme == "exact" else requirements.amount,
         )
 
 
@@ -549,6 +550,8 @@ class OfficialViewTests(TestCase):
         self.assertTrue(first.json()["success"])
         self.assertTrue(second.json()["success"])
         self.assertEqual(first.json()["transaction"], second.json()["transaction"])
+        self.assertEqual(first.json()["amount"], body["paymentRequirements"]["amount"])
+        self.assertEqual(first.json()["amount"], second.json()["amount"])
         record = X402Authorization.objects.get()
         self.assertEqual(record.status, X402Authorization.Status.SETTLED)
         self.assertEqual(factory.call_count, 2)
