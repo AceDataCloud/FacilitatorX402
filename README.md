@@ -120,17 +120,14 @@ on port 8000.
 ## Delivery
 
 - `.github/workflows/ci.yaml`: PR test, lint, and Docker build.
-- `.github/workflows/deploy.yaml`: manual production build and deployment from
-  `main` through `deploy/run.sh` on the Hong Kong cluster.
+- `.github/workflows/deploy.yaml` builds images on `main` pushes and manual
+  builds. Only pushes publish a `release-facilitator-backend-<attempt>` artifact
+  containing the source revision, run identity, tag and Linux amd64 digest.
 
-Production templates default to **paused**: zero web replicas, suspended
-reconciliation, all payment rails disabled and no signer private-key references.
-The production workflow explicitly restores the authorized `base-exact`,
-`base-upto` and `solana-exact` rails with two web replicas, preserving the current
-payment service across code releases. Other rails remain disabled. Releases run
-database preflight and migrations but never run a reconciliation smoke Job or
-resume its CronJob. Historical settlement recovery requires a separate operator
-action.
+The image build has no cluster credentials. It leaves replicas, payment rails,
+signing keys, database migrations and reconciliation schedules untouched.
+Production templates default to **paused**. Restoring payment processing requires
+an independently authorized operator action.
 
 See [paused releases and restoration](docs/paused-releases.md) for the explicit
 pause command, rail selection and failure behavior. A standalone release without

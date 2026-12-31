@@ -45,6 +45,8 @@ def test_publication_never_performs_payment_cutover() -> None:
     assert "facilitator-bazaar-refresh" not in run
     assert "kubectl wait" not in run
     assert "index:org.opencontainers.image.revision=$GITHUB_SHA" in text
+    assert "--metadata-file" in text
+    assert "release-facilitator-backend-${{ github.run_attempt }}" in text
     assert "docker buildx bake -f docker-compose.yaml --push" in text
 
 
