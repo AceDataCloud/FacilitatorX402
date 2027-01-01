@@ -16,3 +16,10 @@ def test_reconciliation_budget_and_cleanup():
     assert "concurrencyPolicy: Forbid" in manifest
     assert "facilitator-reconcile-smoke" not in release
     assert '"suspend":false' not in release
+
+
+def test_schedule_and_derived_jobs_are_both_suspended():
+    manifest = (ROOT / "deploy/production/reconciliation-cronjob.yaml").read_text()
+    schedule, job = manifest.split("  jobTemplate:", 1)
+    assert re.search(r"^  suspend: true$", schedule, re.MULTILINE)
+    assert re.search(r"^      suspend: true$", job.split("      template:", 1)[0], re.MULTILINE)

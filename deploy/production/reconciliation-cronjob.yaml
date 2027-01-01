@@ -11,6 +11,8 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      # A Job copied from this schedule must remain paused as well.
+      suspend: true
       activeDeadlineSeconds: 270
       backoffLimit: 1
       ttlSecondsAfterFinished: 600
